@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local-OPS Pulse</title>
+<style>
+:root{
+  --bg:#0a0c10;--panel:#11151c;--panel2:#0d1117;--text:#f4f6fa;
+  --muted:#8e98aa;--line:#232a35;--accent:#a8b6ff;--good:#80d9aa;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{max-width:1120px;margin:auto;padding:38px 22px 80px}
+.hero{display:flex;justify-content:space-between;gap:30px;align-items:flex-start;margin-bottom:28px}
+h1{font-size:44px;line-height:1;letter-spacing:-1.8px;margin:0 0 11px}
+.tagline{font-size:17px;color:#c7cede;max-width:730px}
+.muted{color:var(--muted)}
+.badge{border:1px solid var(--line);border-radius:999px;padding:8px 11px;white-space:nowrap;color:var(--good)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+.metric,.panel{border:1px solid var(--line);background:var(--panel);border-radius:16px}
+.metric{padding:17px}.metric b{display:block;font-size:28px}.metric span{color:var(--muted)}
+.panel{padding:18px;margin:14px 0}
+.panel h2{font-size:18px;margin:0 0 4px}
+.item{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px;margin:11px 0}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.pill{border:1px solid #313b4b;border-radius:999px;padding:3px 8px;font-size:12px;color:#c8d0df}
+.p0{color:#ff9c9c}.p1{color:#ffd08b}.p2{color:#b8c6ff}
+.title{font-size:17px;font-weight:750;margin:9px 0 6px}
+.next{margin-top:8px}.reply{border-left:3px solid var(--accent);padding:10px 12px;background:#141927;border-radius:7px;margin-top:10px;color:#dbe2f2}
+.sources{color:var(--muted);font-size:12px}
+.empty{padding:34px;text-align:center;color:var(--muted)}
+button{border:0;border-radius:10px;padding:9px 12px;background:#f0f2ff;color:#11141b;font-weight:750;cursor:pointer}
+.demo{display:flex;gap:9px;align-items:center;justify-content:space-between}
+@media(max-width:760px){.hero{display:block}.badge{display:inline-block;margin-top:14px}.metrics{grid-template-columns:1fr}h1{font-size:36px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Local-OPS Pulse</h1>
+      <div class="tagline">A local layer across the apps you already use. It watches permitted Windows notifications, connects related work, and surfaces what actually needs your attention.</div>
+      <div class="muted" style="margin-top:8px">No cloud AI · No account · No database · No automatic sending</div>
+    </div>
+    <div class="badge">{{ "● local model ready" if model_ready else "○ model not installed" }} · {{ platform_name }}</div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><b id="events">0</b><span>notifications seen</span></div>
+    <div class="metric"><b id="work">0</b><span>work threads</span></div>
+    <div class="metric"><b id="urgent">0</b><span>urgent / high</span></div>
+  </div>
+
+  <div class="panel demo">
+    <div>
+      <h2>Live local work queue</h2>
+      <div class="muted">Windows notifications appear here after permission is granted.</div>
+    </div>
+    <button onclick="inject()">Inject demo event</button>
+  </div>
+
+  <div id="items"></div>
+</div>
+
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+function itemHTML(x){
+  const sources=(x.sources||[]).join(' + ') || x.source_app || 'Unknown';
+  return `<div class="item">
+    <div class="row">
+      <span class="pill ${String(x.priority||'').toLowerCase()}">${esc(x.priority)}</span>
+      <span class="pill">${esc(x.category)}</span>
+      <span class="pill">${esc(x.owner)}</span>
+      <span class="pill">${esc(x.mode)}</span>
+    </div>
+    <div class="title">${esc(x.summary || x.thread_key)}</div>
+    <div class="sources">${esc(sources)} · deadline: ${esc(x.deadline)} · amount: ${esc(x.amount)}</div>
+    <div class="next"><b>Next:</b> ${esc(x.next_action)}</div>
+    ${x.reply_draft?`<div class="reply"><b>Draft</b><br>${esc(x.reply_draft)}</div>`:''}
+  </div>`;
+}
+
+async function refresh(){
+  try{
+    const r=await fetch('/api/state');
+    const d=await r.json();
+    document.getElementById('events').textContent=d.stats.events;
+    document.getElementById('work').textContent=d.stats.work_items;
+    document.getElementById('urgent').textContent=d.stats.urgent_high;
+    const el=document.getElementById('items');
+    el.innerHTML=d.work_items.length?d.work_items.map(itemHTML).join(''):
+      '<div class="panel empty">Waiting for permitted Windows notifications…</div>';
+  }catch(e){}
+}
+
+async function inject(){
+  const examples=[
+    {source_app:'Slack',title:'Acme workspace',body:'Client wants the revised pricing by 4 PM today.'},
+    {source_app:'Outlook',title:'Acme contract',body:'Please send the updated contract together with the revised proposal.'},
+    {source_app:'Microsoft Teams',title:'Finance approval — Acme',body:'Finance approved ₹4,20,000 for the Acme proposal.'}
+  ];
+  const e=examples[Math.floor(Math.random()*examples.length)];
+  await fetch('/api/demo-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});
+  refresh();
+}
+
+refresh();
+setInterval(refresh,1600);
+</script>
+</body>
+</html>
